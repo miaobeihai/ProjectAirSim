@@ -6,12 +6,6 @@
 #include "SceneTextures.h"
 #include "GBufferExtractShader.h"
 
-void RenderSceneCaptureDeferred_RenderThread(
-    FRHICommandListImmediate& RHICmdList, FSceneRenderer* SceneRenderer,
-    FRenderTarget* MainRT, FTexture* MainRTTexture,
-    const TMap<EGBufferCaptureSource, FTextureRenderTargetResource*>&
-        BufferRTs) {}
-
 void CaptureSceneToMultiBuffer(
     USceneCaptureComponent2D* MainCaptureComponent,
     const TArray<TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>>&
