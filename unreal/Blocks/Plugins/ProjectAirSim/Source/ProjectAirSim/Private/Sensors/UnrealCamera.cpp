@@ -6,6 +6,7 @@
 
 #include "UnrealCamera.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +41,60 @@
 #include "UnrealTransforms.h"
 
 namespace projectairsim = microsoft::projectairsim;
+namespace {
+constexpr float kStereoBaselineMeters = 0.25f;
+constexpr float kDefaultFovDegrees = 90.0f;
+
+float ConvertRawDepthToMeters(float RawDepth) {
+  // CalcSceneDepth is in Unreal world units (centimeters).
+  return FMath::Max(0.0f, RawDepth * 0.01f);
+}
+
+uint8 NormalizedToByte(float Value) {
+  return static_cast<uint8>(
+      FMath::RoundToInt(FMath::Clamp(Value, 0.0f, 1.0f) * 255.0f));
+}
+
+void ConvertDepthDerivedFloatToRgb(
+    projectairsim::ImageType ImageType,
+    const projectairsim::CaptureSettings& CaptureSetting,
+    UnrealCameraRenderRequest::RenderResult* ImageResult) {
+  if (!ImageResult || ImageResult->UnrealImageFloat.IsEmpty()) {
+    return;
+  }
+
+  const float FovDegrees = std::isnan(CaptureSetting.fov_degrees)
+                               ? kDefaultFovDegrees
+                               : CaptureSetting.fov_degrees;
+  const float FovRadians = FMath::DegreesToRadians(FovDegrees);
+  const float HalfFovTan = FMath::Tan(FovRadians * 0.5f);
+  const float FocalLengthPixels =
+      (HalfFovTan > KINDA_SMALL_NUMBER)
+          ? (static_cast<float>(ImageResult->Width) * 0.5f) / HalfFovTan
+          : (static_cast<float>(ImageResult->Width) * 0.5f);
+
+  ImageResult->UnrealImage.Reset(ImageResult->UnrealImageFloat.Num());
+
+  for (const FFloat16Color& SrcPixel : ImageResult->UnrealImageFloat) {
+    const float DepthMeters = ConvertRawDepthToMeters(SrcPixel.R.GetFloat());
+
+    float Normalized = 0.0f;
+    if (ImageType == projectairsim::ImageType::kDepthVis) {
+      Normalized =
+          ComputeDepthVisIntensity(DepthMeters, CaptureSetting.max_depth_meters);
+    } else if (ImageType == projectairsim::ImageType::kDisparityNormalized) {
+      Normalized = ComputeDisparityNormalized(
+          DepthMeters, FocalLengthPixels, static_cast<float>(ImageResult->Width),
+          kStereoBaselineMeters);
+    } else {
+      continue;
+    }
+
+    const uint8 Grayscale = NormalizedToByte(Normalized);
+    ImageResult->UnrealImage.Add(FColor(Grayscale, Grayscale, Grayscale, 255));
+  }
+}
+}  // namespace
 
 UUnrealCamera::UUnrealCamera(const FObjectInitializer& ObjectInitializer)
     : UUnrealSensor(ObjectInitializer) {
@@ -328,11 +383,18 @@ void UUnrealCamera::SetupCameraFromSettings(
       RenderTargets[ImageType] = NewObject<UTextureRenderTarget2D>();
       const auto& CaptureSetting = CameraSetting.capture_settings.at(ImageType);
 
-      if (CaptureSetting.pixels_as_float ||
+      const bool bNeedsFloatRenderTarget =
+          CaptureSetting.pixels_as_float ||
           CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
                                            projectairsim::ImageType::kDepthPerspective) ||
           CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
-                                           projectairsim::ImageType::kDepthPlanar)) {
+                                           projectairsim::ImageType::kDepthPlanar) ||
+          CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
+                                           projectairsim::ImageType::kDepthVis) ||
+          CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
+                                           projectairsim::ImageType::kDisparityNormalized);
+
+      if (bNeedsFloatRenderTarget) {
         RenderTargets[ImageType]->InitCustomFormat(CaptureSetting.width,
                                                    CaptureSetting.height,
                                                    EPixelFormat::PF_FloatRGBA,
@@ -1065,11 +1127,31 @@ void UUnrealCamera::OnRendered(
                ImageRequest.ImageType ==
                    projectairsim::ImageType::kDepthPlanar);
 
+          const bool bIsDepthDerivedImage =
+              bUseMultiBufferCapture &&
+              (ImageRequest.ImageType == projectairsim::ImageType::kDepthVis ||
+               ImageRequest.ImageType ==
+                   projectairsim::ImageType::kDisparityNormalized);
+
           auto bPixelsAsFloatRequired =
-              ImageRequest.bPixelsAsFloat || bIsDepthImage;
+              ImageRequest.bPixelsAsFloat || bIsDepthImage ||
+              bIsDepthDerivedImage;
 
           UnrealCameraRenderRequest::ReadPixels(Texture, bPixelsAsFloatRequired,
                                                 &ImageResult);
+
+          if (bIsDepthDerivedImage) {
+            const auto& CameraSettings = SimCamera.GetCameraSettings();
+            const int32 ImageTypeInt =
+                projectairsim::MathUtils::ToNumeric(ImageRequest.ImageType);
+            if (ImageTypeInt >= 0 &&
+                ImageTypeInt <
+                    static_cast<int32>(CameraSettings.capture_settings.size())) {
+              ConvertDepthDerivedFloatToRgb(
+                  ImageRequest.ImageType,
+                  CameraSettings.capture_settings.at(ImageTypeInt), &ImageResult);
+            }
+          }
 
 #if TEST_DEBUG_IMAGE_INTEGRITY
           // If testing for image pixel integrity through the capture pipeline

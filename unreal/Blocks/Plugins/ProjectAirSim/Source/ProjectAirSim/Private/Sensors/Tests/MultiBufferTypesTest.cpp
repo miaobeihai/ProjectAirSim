@@ -33,9 +33,9 @@ bool FMultiBufferMappingTest::RunTest(const FString& Parameters) {
             EGBufferCaptureSource::Normal);
 
   TArray<ImageType> Types = {
-      ImageType::kDepthPlanar, ImageType::kDepthPerspective,
-      ImageType::kDepthVis,    ImageType::kScene,
-      ImageType::kSegmentation, ImageType::kDisparityNormalized,
+      ImageType::kDepthPlanar,        ImageType::kDepthPerspective,
+      ImageType::kDepthVis,           ImageType::kScene,
+      ImageType::kSegmentation,       ImageType::kDisparityNormalized,
       ImageType::kSurfaceNormals};
   TArray<EGBufferCaptureSource> Unique = BuildUniqueCaptureSources(Types);
 
@@ -48,6 +48,20 @@ bool FMultiBufferMappingTest::RunTest(const FString& Parameters) {
             EGBufferCaptureSource::CustomStencil);
   TestEqual(TEXT("Fourth source is Normal"), Unique[3],
             EGBufferCaptureSource::Normal);
+
+  TestEqual(TEXT("DepthVis intensity clamps low"),
+            ComputeDepthVisIntensity(-1.0f, 100.0f), 0.0f);
+  TestEqual(TEXT("DepthVis intensity scales"),
+            ComputeDepthVisIntensity(25.0f, 100.0f), 0.25f);
+  TestEqual(TEXT("DepthVis intensity clamps high"),
+            ComputeDepthVisIntensity(250.0f, 100.0f), 1.0f);
+
+  TestEqual(TEXT("Disparity is zero on invalid depth"),
+            ComputeDisparityNormalized(0.0f, 320.0f, 640.0f), 0.0f);
+  TestEqual(TEXT("Disparity scales with depth"),
+            ComputeDisparityNormalized(10.0f, 320.0f, 640.0f), 0.0125f);
+  TestEqual(TEXT("Disparity clamps to one"),
+            ComputeDisparityNormalized(0.01f, 320.0f, 640.0f), 1.0f);
 
   return true;
 }
