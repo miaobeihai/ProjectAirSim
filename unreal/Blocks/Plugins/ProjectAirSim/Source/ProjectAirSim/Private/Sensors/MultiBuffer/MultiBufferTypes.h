@@ -29,3 +29,6 @@ struct FMultiBufferOutputTargets {
 };
 
 EGBufferCaptureSource ToCaptureSource(microsoft::projectairsim::ImageType Type);
+
+TArray<EGBufferCaptureSource> BuildUniqueCaptureSources(
+    const TArray<microsoft::projectairsim::ImageType>& Types);

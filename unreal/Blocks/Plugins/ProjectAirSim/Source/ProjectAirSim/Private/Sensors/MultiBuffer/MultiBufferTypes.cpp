@@ -21,3 +21,20 @@ EGBufferCaptureSource ToCaptureSource(microsoft::projectairsim::ImageType Type) 
       return EGBufferCaptureSource::SceneColorHDR;
   }
 }
+
+TArray<EGBufferCaptureSource> BuildUniqueCaptureSources(
+    const TArray<microsoft::projectairsim::ImageType>& Types) {
+  TArray<EGBufferCaptureSource> UniqueSources;
+  TSet<EGBufferCaptureSource> SeenSources;
+  UniqueSources.Reserve(Types.Num());
+
+  for (microsoft::projectairsim::ImageType Type : Types) {
+    const EGBufferCaptureSource Source = ToCaptureSource(Type);
+    if (!SeenSources.Contains(Source)) {
+      SeenSources.Add(Source);
+      UniqueSources.Add(Source);
+    }
+  }
+
+  return UniqueSources;
+}

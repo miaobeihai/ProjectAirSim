@@ -32,6 +32,23 @@ bool FMultiBufferMappingTest::RunTest(const FString& Parameters) {
             ToCaptureSource(ImageType::kSurfaceNormals),
             EGBufferCaptureSource::Normal);
 
+  TArray<ImageType> Types = {
+      ImageType::kDepthPlanar, ImageType::kDepthPerspective,
+      ImageType::kDepthVis,    ImageType::kScene,
+      ImageType::kSegmentation, ImageType::kDisparityNormalized,
+      ImageType::kSurfaceNormals};
+  TArray<EGBufferCaptureSource> Unique = BuildUniqueCaptureSources(Types);
+
+  TestEqual(TEXT("Unique source count"), Unique.Num(), 4);
+  TestEqual(TEXT("First source is SceneDepth"), Unique[0],
+            EGBufferCaptureSource::SceneDepth);
+  TestEqual(TEXT("Second source is SceneColorHDR"), Unique[1],
+            EGBufferCaptureSource::SceneColorHDR);
+  TestEqual(TEXT("Third source is CustomStencil"), Unique[2],
+            EGBufferCaptureSource::CustomStencil);
+  TestEqual(TEXT("Fourth source is Normal"), Unique[3],
+            EGBufferCaptureSource::Normal);
+
   return true;
 }
 

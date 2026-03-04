@@ -660,6 +660,8 @@ UUnrealCamera::BuildMultiBufferTargetsFromEnabledTypes() const {
   TArray<TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>> Targets;
   Targets.Reserve(ImageTypeCount());
 
+  TSet<EGBufferCaptureSource> SeenSources;
+
   for (int ImageTypeInt = 0; ImageTypeInt < ImageTypeCount(); ++ImageTypeInt) {
     if (!CameraTypeEnabled.at(ImageTypeInt)) {
       continue;
@@ -667,6 +669,11 @@ UUnrealCamera::BuildMultiBufferTargetsFromEnabledTypes() const {
 
     const auto ImageTypeEnum =
         projectairsim::MathUtils::ToEnum<projectairsim::ImageType>(ImageTypeInt);
+    const EGBufferCaptureSource Source = ToCaptureSource(ImageTypeEnum);
+    if (SeenSources.Contains(Source)) {
+      continue;
+    }
+
     UTextureRenderTarget2D* TargetRT = RenderTargets[ImageTypeInt];
     if (!TargetRT) {
       continue;
@@ -678,9 +685,9 @@ UUnrealCamera::BuildMultiBufferTargetsFromEnabledTypes() const {
       continue;
     }
 
-    Targets.Add(
-        TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>(
-            ToCaptureSource(ImageTypeEnum), Resource));
+    SeenSources.Add(Source);
+    Targets.Add(TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>(
+        Source, Resource));
   }
 
   return Targets;
@@ -1420,3 +1427,4 @@ void UUnrealCamera::GetBoundingBoxes(
     }
   }
 }
+
