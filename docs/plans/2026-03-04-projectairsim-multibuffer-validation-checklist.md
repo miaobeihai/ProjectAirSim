@@ -5,9 +5,9 @@ Branch: `feat/multibuffer-gbuffer-refactor`
 
 ## 1. Build and launch
 
-- [ ] Build plugin and Blocks target from the current branch.
-- [ ] Launch simulation with one robot and one camera with all image types enabled.
-- [ ] Confirm no startup shader compilation errors for `GBufferExtract.usf`.
+- [ ] Build plugin and Blocks target from the current branch. (2026-03-04: BLOCKED - `build.cmd blocks_development` run from regular shell failed; requires VS x64 Native Tools Command Prompt.)
+- [ ] Launch simulation with one robot and one camera with all image types enabled. (Blocked by build gate)
+- [ ] Confirm no startup shader compilation errors for `GBufferExtract.usf`. (Blocked by launch)
 
 ## 2. Output coverage
 
