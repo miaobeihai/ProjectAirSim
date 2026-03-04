@@ -734,6 +734,7 @@ void UUnrealCamera::TickComponent(
   if (SimTimeElapsedSec > CaptureIntervalSec && bHasNewState &&
       SimCamera.IsUpdating() && !SimCamera.IsCaptureQueueFull()) {
     bool bCaptureIsActive = false;
+    TSet<USceneCaptureComponent2D*> CapturesToTrigger;
 
     for (int ImageTypeInt = 0; ImageTypeInt < ImageTypeCount();
          ++ImageTypeInt) {
@@ -756,14 +757,20 @@ void UUnrealCamera::TickComponent(
         if (bEnable) {
           Capture = GetCaptureComponent(
               static_cast<projectairsim::ImageType>(ImageTypeInt), false);
-          Capture->CaptureScene();
+          if (Capture && !CapturesToTrigger.Contains(Capture)) {
+            Capture->CaptureScene();
+          }
         }
       }
 
-      if (bEnable) {
-        Capture->CaptureSceneDeferred();
+      if (bEnable && Capture) {
+        CapturesToTrigger.Add(Capture);
         bCaptureIsActive = true;
       }
+    }
+
+    for (USceneCaptureComponent2D* Capture : CapturesToTrigger) {
+      Capture->CaptureSceneDeferred();
     }
 
     if (bCaptureIsActive) {
@@ -914,20 +921,20 @@ void UUnrealCamera::OnRendered(
   if (RHIName != TEXT("NULL")) {  // skip pixel reads if running with '-nullrhi'
     // Process each image type requested for this captured frame
     for (const auto& ImageRequest : CaptureRequests) {
-      USceneCaptureComponent2D* CaptureComponent =
-          GetCaptureComponent(ImageRequest.ImageType, true);
+      UTextureRenderTarget2D* RenderTarget =
+          GetRenderTarget(ImageRequest.ImageType, true);
 
-      if (CaptureComponent == nullptr) {
+      if (RenderTarget == nullptr) {
         // Image type is capture-enabled but is not currently active (may not
         // have any subscribers, for instance.)
         continue;
-      } else if (CaptureComponent->TextureTarget == nullptr) {
+      } else if (RenderTarget->GetRenderTargetResource() == nullptr) {
         UnrealLogger::Log(projectairsim::LogLevel::kWarning,
                           TEXT("[UnrealCamera] Can't take screenshot because "
                                "texture target is null."));
       } else {
         FTextureRenderTargetResource* RtResource =
-            CaptureComponent->TextureTarget->GetRenderTargetResource();
+            RenderTarget->GetRenderTargetResource();
         if (RtResource) {
           FRHITexture* Texture = RtResource->GetRenderTargetTexture();
           // Copy pixel values out of Unreal's RHI
