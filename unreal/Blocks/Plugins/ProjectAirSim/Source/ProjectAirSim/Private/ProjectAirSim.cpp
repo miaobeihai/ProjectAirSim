@@ -18,6 +18,7 @@ void FProjectAirSimModule::StartupModule() {
       FPaths::ProjectDir(),
       TEXT("Plugins/ProjectAirSim/Source/ProjectAirSim/Private/Shaders"));
   AddShaderSourceDirectoryMapping("/CustomShaders", ShaderDirectory);
+  AddShaderSourceDirectoryMapping("/Plugin/ProjectAirSim", ShaderDirectory);
 }
 
 void FProjectAirSimModule::ShutdownModule() {

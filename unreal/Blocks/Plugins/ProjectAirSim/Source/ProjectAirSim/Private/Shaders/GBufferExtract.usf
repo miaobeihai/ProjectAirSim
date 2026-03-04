@@ -1,0 +1,52 @@
+// Copyright (C) Microsoft Corporation.
+// Copyright (C) 2025 IAMAI CONSULTING CORP
+//
+// MIT License. All rights reserved.
+
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "/Engine/Private/ScreenPass.ush"
+
+float2 UVScale;
+
+float4 EncodeFloatRGBA(float v) {
+  float4 Enc = float4(1.0, 255.0, 65025.0, 16581375.0) * v;
+  Enc = frac(Enc);
+  Enc -= Enc.yzww * (1.0 / 255.0);
+  return Enc;
+}
+
+void Main(FScreenVertexOutput Input, out float4 OutColor : SV_Target0) {
+  float2 ScaledUV = Input.UV * UVScale;
+
+#if SOURCE_MODE_SCENE_COLOR_AND_OPACITY
+  float4 SceneColorValue = CalcFullSceneColor(ScaledUV);
+  OutColor = float4(SceneColorValue.rgb, saturate(SceneColorValue.a));
+#elif SOURCE_MODE_SCENE_COLOR_NO_ALPHA
+  OutColor = float4(CalcSceneColor(ScaledUV), 0);
+#elif SOURCE_MODE_SCENE_COLOR_SCENE_DEPTH
+  OutColor = float4(CalcSceneColor(ScaledUV), CalcSceneDepth(ScaledUV));
+#elif SOURCE_MODE_SCENE_DEPTH
+  float SceneDepth = CalcSceneDepth(ScaledUV);
+  float SceneCustomDepth = CalcSceneCustomDepth(ScaledUV);
+  OutColor = float4(SceneCustomDepth > 0 ? min(SceneDepth, SceneCustomDepth)
+                                         : SceneDepth,
+                    0, 0, 0);
+#elif SOURCE_MODE_DEVICE_DEPTH
+  float Depth = 1 - LookupDeviceZ(ScaledUV);
+  OutColor = EncodeFloatRGBA(Depth);
+  OutColor.a = 1;
+#elif SOURCE_MODE_NORMAL
+  FGBufferData GBufferData = GetGBufferData(ScaledUV);
+  OutColor = float4(GBufferData.WorldNormal, 0);
+#elif SOURCE_MODE_BASE_COLOR
+  FGBufferData GBufferData = GetGBufferData(ScaledUV);
+  OutColor = float4(GBufferData.BaseColor, 0);
+#elif SOURCE_MODE_CUSTOM_STENCIL
+  FGBufferData GBufferData = GetGBufferData(ScaledUV);
+  float LinearCustomStencil = float(GBufferData.CustomStencil) / 255.0;
+  OutColor = float4(LinearCustomStencil, LinearCustomStencil, LinearCustomStencil, 0);
+#endif
+}
