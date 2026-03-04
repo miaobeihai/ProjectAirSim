@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Sensors/MultiBuffer/MultiBufferTypes.h"
+#include "MultiBuffer/MultiBufferTypes.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FMultiBufferMappingTest, "ProjectAirSim.Sensors.MultiBuffer.Mapping",

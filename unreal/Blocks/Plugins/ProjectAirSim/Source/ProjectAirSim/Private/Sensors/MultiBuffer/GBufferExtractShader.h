@@ -5,10 +5,10 @@
 #include "SceneTextureParameters.h"
 #include "ScreenPass.h"
 #include "ScreenRendering.h"
-#include "Sensors/MultiBuffer/MultiBufferTypes.h"
+#include "SceneTexturesConfig.h"
+#include "MultiBufferTypes.h"
 
-class FSceneTextures;
-class FViewInfo;
+class FMinimalSceneTextures;
 
 class FGBufferExtractPS : public FGlobalShader {
  public:
@@ -16,7 +16,6 @@ class FGBufferExtractPS : public FGlobalShader {
   SHADER_USE_PARAMETER_STRUCT(FGBufferExtractPS, FGlobalShader);
 
   BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-    SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
     SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
     SHADER_PARAMETER(FVector2f, UVScale)
     RENDER_TARGET_BINDING_SLOTS()
@@ -53,5 +52,5 @@ class FGBufferExtractPS : public FGlobalShader {
 };
 
 void CopyGBufferToTargets(
-    FRDGBuilder& GraphBuilder, const TMap<EGBufferCaptureSource, FRDGTextureRef>& TargetTextures,
-    const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views);
+    FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures,
+    const TArray<TPair<EGBufferCaptureSource, FRDGTextureRef>>& TargetTextures);

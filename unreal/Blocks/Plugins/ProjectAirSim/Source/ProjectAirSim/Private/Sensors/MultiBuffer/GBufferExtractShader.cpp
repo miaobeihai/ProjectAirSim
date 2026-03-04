@@ -1,18 +1,15 @@
-#include "Sensors/MultiBuffer/GBufferExtractShader.h"
+#include "GBufferExtractShader.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "RHIStaticStates.h"
-#include "ScenePrivate.h"
+#include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
 #include "ShaderParameterStruct.h"
 #include "UnrealCompatibility.h"
+#include "RenderGraphUtils.h"
 
 namespace {
-bool IsForwardShading(const FSceneViewFamily& ViewFamily) {
-  return IsForwardShadingEnabled(ViewFamily.GetShaderPlatform());
-}
-
 bool Use128BitRT(EPixelFormat Format) {
   return Format == PF_A32B32G32R32F;
 }
@@ -98,87 +95,55 @@ void FGBufferExtractPS::ModifyCompilationEnvironment(
 
 void CopyGBufferToTargets(
     FRDGBuilder& GraphBuilder,
-    const TMap<EGBufferCaptureSource, FRDGTextureRef>& TargetTextures,
-    const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views) {
-  for (const TPair<EGBufferCaptureSource, FRDGTextureRef>& Pair :
-       TargetTextures) {
+    const FMinimalSceneTextures& SceneTextures,
+    const TArray<TPair<EGBufferCaptureSource, FRDGTextureRef>>& TargetTextures) {
+  for (const TPair<EGBufferCaptureSource, FRDGTextureRef>& Pair : TargetTextures) {
     EGBufferCaptureSource Source = Pair.Key;
     FRDGTextureRef TargetRT = Pair.Value;
-
-    if (IsForwardShading(ViewFamily) &&
-        (Source == EGBufferCaptureSource::Normal ||
-         Source == EGBufferCaptureSource::BaseColor ||
-         Source == EGBufferCaptureSource::CustomStencil)) {
-      Source = EGBufferCaptureSource::SceneColorHDR;
-    }
 
     const FGBufferExtractPS::FPermutationDomain Permutation =
         FGBufferExtractPS::GetPermutationVector(Source,
                                                 Use128BitRT(TargetRT->Desc.Format));
+    FGBufferExtractPS::FParameters* Params =
+        GraphBuilder.AllocParameters<FGBufferExtractPS::FParameters>();
+    Params->SceneTextures =
+        SceneTextures.GetSceneTextureShaderParameters(SceneTextures.Config.FeatureLevel);
+    Params->UVScale = FVector2f(1.0f, 1.0f);
+    Params->RenderTargets[0] =
+        FRenderTargetBinding(TargetRT, ERenderTargetLoadAction::ENoAction);
 
-    for (int32 ViewIdx = 0; ViewIdx < Views.Num(); ++ViewIdx) {
-      const FViewInfo& View = Views[ViewIdx];
-      FGBufferExtractPS::FParameters* Params =
-          GraphBuilder.AllocParameters<FGBufferExtractPS::FParameters>();
-      Params->View = View.ViewUniformBuffer;
+    FGlobalShaderMap* GlobalShaderMap =
+        GetGlobalShaderMap(SceneTextures.Config.FeatureLevel);
+    TShaderMapRef<FScreenVS> VertexShader(GlobalShaderMap);
+    TShaderMapRef<FGBufferExtractPS> PixelShader(GlobalShaderMap, Permutation);
 
-#if UE_IS_5_7
-      Params->SceneTextures = CreateSceneTextureShaderParameters(
-          GraphBuilder, View, ESceneTextureSetupMode::All);
-#elif UE_IS_5_2
-      Params->SceneTextures = CreateSceneTextureShaderParameters(
-          GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel(),
-          ESceneTextureSetupMode::All);
-#else
-      Params->SceneTextures = CreateSceneTextureShaderParameters(
-          GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel(),
-          ESceneTextureSetupMode::All);
-#endif
+    const FIntPoint TargetExtent(TargetRT->Desc.Extent.X, TargetRT->Desc.Extent.Y);
 
-      Params->UVScale = FVector2f(View.ViewRect.Size()) /
-                        FVector2f(View.UnconstrainedViewRect.Size());
-      Params->RenderTargets[0] =
-          FRenderTargetBinding(TargetRT, ERenderTargetLoadAction::ENoAction);
+    GraphBuilder.AddPass(
+        RDG_EVENT_NAME("GBufferExtract[%d]", static_cast<int32>(Source)), Params,
+        ERDGPassFlags::Raster,
+        [Params, VertexShader, PixelShader, TargetExtent](
+            FRHICommandList& RHICmdList) {
+          FGraphicsPipelineStateInitializer PSOInit;
+          RHICmdList.ApplyCachedRenderTargets(PSOInit);
+          PSOInit.RasterizerState =
+              TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+          PSOInit.DepthStencilState =
+              TStaticDepthStencilState<false, CF_Always>::GetRHI();
+          PSOInit.BlendState = TStaticBlendState<>::GetRHI();
+          PSOInit.BoundShaderState.VertexDeclarationRHI =
+              GFilterVertexDeclaration.VertexDeclarationRHI;
+          PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+          PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+          PSOInit.PrimitiveType = PT_TriangleList;
 
-      TShaderMapRef<FScreenVS> VertexShader(View.ShaderMap);
-      TShaderMapRef<FGBufferExtractPS> PixelShader(View.ShaderMap, Permutation);
-
-      FGraphicsPipelineStateInitializer PSOInit;
-      PSOInit.RasterizerState =
-          TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-      PSOInit.DepthStencilState =
-          TStaticDepthStencilState<false, CF_Always>::GetRHI();
-      PSOInit.BlendState = TStaticBlendState<>::GetRHI();
-      PSOInit.BoundShaderState.VertexDeclarationRHI =
-          GFilterVertexDeclaration.VertexDeclarationRHI;
-      PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-      PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-      PSOInit.PrimitiveType = PT_TriangleList;
-
-      GraphBuilder.AddPass(
-          RDG_EVENT_NAME("GBufferExtract[%d] View(%d)", static_cast<int32>(Source),
-                         ViewIdx),
-          Params, ERDGPassFlags::Raster,
-          [Params, PSOInit, VertexShader, PixelShader, &View](
-              FRHICommandList& RHICmdList) {
-            FGraphicsPipelineStateInitializer LocalPSO = PSOInit;
-            RHICmdList.ApplyCachedRenderTargets(LocalPSO);
-            SetGraphicsPipelineState(RHICmdList, LocalPSO, 0);
-            SetShaderParameters(RHICmdList, PixelShader,
-                                PixelShader.GetPixelShader(), *Params);
-            DrawRectangle(
-                RHICmdList, View.UnconstrainedViewRect.Min.X,
-                View.UnconstrainedViewRect.Min.Y,
-                View.UnconstrainedViewRect.Width(),
-                View.UnconstrainedViewRect.Height(),
-                View.UnconstrainedViewRect.Min.X,
-                View.UnconstrainedViewRect.Min.Y,
-                View.UnconstrainedViewRect.Width(),
-                View.UnconstrainedViewRect.Height(),
-                View.UnconstrainedViewRect.Size(),
-                View.GetSceneTexturesConfig().Extent, VertexShader,
-                EDRF_UseTriangleOptimization);
-          });
-    }
+          SetGraphicsPipelineState(RHICmdList, PSOInit, 0);
+          SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(),
+                              *Params);
+          DrawRectangle(RHICmdList, 0, 0, TargetExtent.X, TargetExtent.Y, 0, 0,
+                        TargetExtent.X, TargetExtent.Y, TargetExtent,
+                        TargetExtent, VertexShader,
+                        EDRF_UseTriangleOptimization);
+        });
   }
 }

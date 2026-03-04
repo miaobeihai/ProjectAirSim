@@ -15,6 +15,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "CoreMinimal.h"
 #include "Materials/Material.h"
+#include "MultiBuffer/MultiBufferTypes.h"
 #include "UnrealSensor.h"
 #include "core_sim/clock.hpp"
 #include "core_sim/sensors/camera.hpp"
@@ -31,6 +32,7 @@
 #define TEST_DEBUG_IMAGE_INTEGRITY 0
 
 class AUnrealScene;
+class FTextureRenderTargetResource;
 
 struct ImageRequest {
   std::string CameraName;
@@ -156,6 +158,8 @@ class UUnrealCamera : public UUnrealSensor {
   void OnRendered(
       microsoft::projectairsim::Transform CapturedCameraTransform,
       std::vector<microsoft::projectairsim::Annotation> Annotations);
+  TArray<TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>>
+  BuildMultiBufferTargetsFromEnabledTypes() const;
 
   // For bounding box calculations
   void CalculateProjectionMatrix();
@@ -215,6 +219,7 @@ class UUnrealCamera : public UUnrealSensor {
   FMatrix ProjectionMatrix;
 
   std::vector<FrustumInfo> FrustumData;
+  bool bUseMultiBufferCapture = true;
 
 #if TEST_DEBUG_IMAGE_INTEGRITY
   uint8_t DebugImagePixelValue = 0;

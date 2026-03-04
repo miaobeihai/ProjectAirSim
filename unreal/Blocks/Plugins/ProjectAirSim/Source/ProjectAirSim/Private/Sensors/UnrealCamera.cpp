@@ -23,6 +23,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProjectAirSim.h"
 #include "RenderingThread.h"
+#include "MultiBuffer/MultiBufferSceneCapture.h"
+#include "MultiBuffer/MultiBufferTypes.h"
 #include "Runtime/Engine/Classes/Kismet/KismetMathLibrary.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UnrealCameraRenderRequest.h"
@@ -193,6 +195,13 @@ void UUnrealCamera::CreateComponents() {
   SceneCaptureComponent->bCaptureOnMovement = false;
   SceneCaptureComponent->bAlwaysPersistRenderingState = true;
   SceneCaptureComponent->RegisterComponent();
+  if (bUseMultiBufferCapture) {
+    for (int32 ImageType = 0; ImageType < ImageTypeCount(); ++ImageType) {
+      Captures[ImageType] = SceneCaptureComponent;
+    }
+    return;
+  }
+
   Captures[projectairsim::MathUtils::ToNumeric(
       projectairsim::ImageType::kScene)] = SceneCaptureComponent;
 
@@ -310,29 +319,76 @@ void UUnrealCamera::SetupCameraFromSettings(
   StreamingCaptures.Empty();
   StreamingCaptureActiveIdx = 0;
 
-  for (int ImageType = 0; ImageType < ImageTypeCount(); ++ImageType) {
-    auto& Capture = Captures[ImageType];
-    RenderTargets[ImageType] = NewObject<UTextureRenderTarget2D>();
-    const auto& CaptureSetting = CameraSetting.capture_settings.at(ImageType);
-    const auto& NoiseSetting = CameraSetting.noise_settings.at(ImageType);
+  if (bUseMultiBufferCapture) {
+    const int32 SceneImageType =
+        projectairsim::MathUtils::ToNumeric(projectairsim::ImageType::kScene);
+    USceneCaptureComponent2D* SharedCapture = Captures[SceneImageType];
 
-    if (CaptureSetting.streaming_enabled) {
-      StreamingCaptures.Add(Capture);
+    for (int ImageType = 0; ImageType < ImageTypeCount(); ++ImageType) {
+      RenderTargets[ImageType] = NewObject<UTextureRenderTarget2D>();
+      const auto& CaptureSetting = CameraSetting.capture_settings.at(ImageType);
+
+      if (CaptureSetting.pixels_as_float ||
+          CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
+                                           projectairsim::ImageType::kDepthPerspective) ||
+          CaptureSetting.image_type == projectairsim::MathUtils::ToNumeric(
+                                           projectairsim::ImageType::kDepthPlanar)) {
+        RenderTargets[ImageType]->InitCustomFormat(CaptureSetting.width,
+                                                   CaptureSetting.height,
+                                                   EPixelFormat::PF_FloatRGBA,
+                                                   true);
+      } else {
+        RenderTargets[ImageType]->InitCustomFormat(CaptureSetting.width,
+                                                   CaptureSetting.height,
+                                                   EPixelFormat::PF_B8G8R8A8,
+                                                   true);
+      }
+
+      if (!std::isnan(CaptureSetting.target_gamma)) {
+        RenderTargets[ImageType]->TargetGamma = CaptureSetting.target_gamma;
+      }
     }
 
-    UpdateCaptureComponentSetting(Capture, RenderTargets[ImageType],
-                                  CaptureSetting, UnrealWorld);
+    if (SharedCapture) {
+      const auto& SceneCaptureSetting =
+          CameraSetting.capture_settings.at(SceneImageType);
+      const auto& SceneNoiseSetting =
+          CameraSetting.noise_settings.at(SceneImageType);
+      UpdateCaptureComponentSetting(SharedCapture, RenderTargets[SceneImageType],
+                                    SceneCaptureSetting, UnrealWorld);
+      SetNoiseMaterial(SceneImageType, SharedCapture,
+                       SharedCapture->PostProcessSettings, SceneNoiseSetting);
+      SharedCapture->TextureTarget = RenderTargets[SceneImageType];
 
-    SetNoiseMaterial(ImageType, Capture, Capture->PostProcessSettings,
-                     NoiseSetting);
-
-    if (ImageType == projectairsim::MathUtils::ToNumeric(
-                         projectairsim::ImageType::kDepthVis)) {
-      SetDepthVisMaterial(Capture, Capture->PostProcessSettings,
-                          CaptureSetting);
+      if (SceneCaptureSetting.streaming_enabled) {
+        StreamingCaptures.Add(SharedCapture);
+      }
     }
+  } else {
+    for (int ImageType = 0; ImageType < ImageTypeCount(); ++ImageType) {
+      auto& Capture = Captures[ImageType];
+      RenderTargets[ImageType] = NewObject<UTextureRenderTarget2D>();
+      const auto& CaptureSetting = CameraSetting.capture_settings.at(ImageType);
+      const auto& NoiseSetting = CameraSetting.noise_settings.at(ImageType);
 
-    Capture->TextureTarget = RenderTargets[ImageType];
+      if (CaptureSetting.streaming_enabled) {
+        StreamingCaptures.Add(Capture);
+      }
+
+      UpdateCaptureComponentSetting(Capture, RenderTargets[ImageType],
+                                    CaptureSetting, UnrealWorld);
+
+      SetNoiseMaterial(ImageType, Capture, Capture->PostProcessSettings,
+                       NoiseSetting);
+
+      if (ImageType == projectairsim::MathUtils::ToNumeric(
+                           projectairsim::ImageType::kDepthVis)) {
+        SetDepthVisMaterial(Capture, Capture->PostProcessSettings,
+                            CaptureSetting);
+      }
+
+      Capture->TextureTarget = RenderTargets[ImageType];
+    }
   }
   UpdateCameraSettings();
 }
@@ -389,6 +445,15 @@ void UUnrealCamera::CopyCameraSettingsToSceneCapture(
 
 void UUnrealCamera::CopyCameraSettingsToAllSceneCaptures(
     const projectairsim::CameraSettings& CameraSetting) {
+  if (bUseMultiBufferCapture) {
+    const int32 SceneImageType =
+        projectairsim::MathUtils::ToNumeric(projectairsim::ImageType::kScene);
+    CopyCameraSettingsToSceneCapture(
+        CameraComponent, Captures[SceneImageType],
+        CameraSetting.capture_settings.at(SceneImageType));
+    return;
+  }
+
   int image_count = static_cast<int>(
       projectairsim::MathUtils::ToNumeric(projectairsim::ImageType::kCount));
   for (int image_type = 0; image_type < image_count; ++image_type) {
@@ -590,6 +655,37 @@ void UUnrealCamera::SetDepthVisMaterial(
   PostProcessSettings.AddBlendable(DepthVisMaterial, 1.0f);
 }
 
+TArray<TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>>
+UUnrealCamera::BuildMultiBufferTargetsFromEnabledTypes() const {
+  TArray<TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>> Targets;
+  Targets.Reserve(ImageTypeCount());
+
+  for (int ImageTypeInt = 0; ImageTypeInt < ImageTypeCount(); ++ImageTypeInt) {
+    if (!CameraTypeEnabled.at(ImageTypeInt)) {
+      continue;
+    }
+
+    const auto ImageTypeEnum =
+        projectairsim::MathUtils::ToEnum<projectairsim::ImageType>(ImageTypeInt);
+    UTextureRenderTarget2D* TargetRT = RenderTargets[ImageTypeInt];
+    if (!TargetRT) {
+      continue;
+    }
+
+    FTextureRenderTargetResource* Resource =
+        TargetRT->GameThread_GetRenderTargetResource();
+    if (!Resource) {
+      continue;
+    }
+
+    Targets.Add(
+        TPair<EGBufferCaptureSource, FTextureRenderTargetResource*>(
+            ToCaptureSource(ImageTypeEnum), Resource));
+  }
+
+  return Targets;
+}
+
 UTextureRenderTarget2D* UUnrealCamera::GetRenderTarget(
     const projectairsim::ImageType Type, bool bIfActive) {
   int ImageType = projectairsim::MathUtils::ToNumeric(Type);
@@ -632,6 +728,12 @@ bool UUnrealCamera::GetCameraTypeEnabled(projectairsim::ImageType Type) const {
 
 void UUnrealCamera::SetCameraTypeEnabled(projectairsim::ImageType Type,
                                          bool bIsEnabled) {
+  const int32 ImageTypeInt = projectairsim::MathUtils::ToNumeric(Type);
+  if (bUseMultiBufferCapture && Type != projectairsim::ImageType::kScene) {
+    CameraTypeEnabled[ImageTypeInt] = bIsEnabled;
+    return;
+  }
+
   USceneCaptureComponent2D* Capture = GetCaptureComponent(Type, false);
   if (Capture != nullptr) {
     if (bIsEnabled) {
@@ -645,7 +747,7 @@ void UUnrealCamera::SetCameraTypeEnabled(projectairsim::ImageType Type,
         Capture->Deactivate();
       }
     }
-    CameraTypeEnabled[projectairsim::MathUtils::ToNumeric(Type)] = bIsEnabled;
+    CameraTypeEnabled[ImageTypeInt] = bIsEnabled;
   }
   // else nothing to enable
 }
@@ -769,8 +871,19 @@ void UUnrealCamera::TickComponent(
       }
     }
 
-    for (USceneCaptureComponent2D* Capture : CapturesToTrigger) {
-      Capture->CaptureSceneDeferred();
+    if (bUseMultiBufferCapture) {
+      USceneCaptureComponent2D* SceneCaptureComponent = GetCaptureComponent(
+          projectairsim::ImageType::kScene, false);
+      if (SceneCaptureComponent && bCaptureIsActive) {
+        CaptureSceneToMultiBuffer(SceneCaptureComponent,
+                                  BuildMultiBufferTargetsFromEnabledTypes());
+      } else {
+        bCaptureIsActive = false;
+      }
+    } else {
+      for (USceneCaptureComponent2D* Capture : CapturesToTrigger) {
+        Capture->CaptureSceneDeferred();
+      }
     }
 
     if (bCaptureIsActive) {

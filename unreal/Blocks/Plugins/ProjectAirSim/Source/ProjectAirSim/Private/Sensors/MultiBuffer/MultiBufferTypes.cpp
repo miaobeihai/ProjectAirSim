@@ -1,4 +1,4 @@
-#include "Sensors/MultiBuffer/MultiBufferTypes.h"
+#include "MultiBufferTypes.h"
 
 EGBufferCaptureSource ToCaptureSource(microsoft::projectairsim::ImageType Type) {
   using microsoft::projectairsim::ImageType;
