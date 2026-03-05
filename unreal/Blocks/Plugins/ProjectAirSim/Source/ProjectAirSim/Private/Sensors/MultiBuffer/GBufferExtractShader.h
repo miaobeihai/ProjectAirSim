@@ -8,7 +8,7 @@
 #include "SceneTexturesConfig.h"
 #include "MultiBufferTypes.h"
 
-class FMinimalSceneTextures;
+struct FMinimalSceneTextures;
 
 class FGBufferExtractPS : public FGlobalShader {
  public:

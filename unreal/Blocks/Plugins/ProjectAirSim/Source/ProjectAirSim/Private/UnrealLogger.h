@@ -19,7 +19,7 @@ class UnrealLogger {
   template <typename... ArgTypes>
   static void Log(microsoft::projectairsim::LogLevel level,
                   UE::Core::TCheckedFormatString<FString::FmtCharType, ArgTypes...> format, ArgTypes... args);
- #elif UE_IS_5_2
+ #elif UE_IS_5_2 || UE_IS_5_4
   template <size_t N, typename... ArgTypes>
   static void Log(microsoft::projectairsim::LogLevel level,
                   const TCHAR (&format)[N], ArgTypes... args);
@@ -71,7 +71,7 @@ inline void UnrealLogger::Log(microsoft::projectairsim::LogLevel level,
   std::clog << "[" << time_stamp << "] " << TCHAR_TO_UTF8(*LogMessage)
             << std::endl;
 }
-#elif UE_IS_5_2
+#elif UE_IS_5_2 || UE_IS_5_4
 template <size_t N, typename... ArgTypes>
 inline void UnrealLogger::Log(microsoft::projectairsim::LogLevel level,
                               const TCHAR (&format)[N], ArgTypes... args){

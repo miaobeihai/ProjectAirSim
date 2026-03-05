@@ -73,6 +73,8 @@ void ConvertDepthDerivedFloatToRgb(
           ? (static_cast<float>(ImageResult->Width) * 0.5f) / HalfFovTan
           : (static_cast<float>(ImageResult->Width) * 0.5f);
 
+  TArray<FFloat16Color> ConvertedFloat;
+  ConvertedFloat.Reserve(ImageResult->UnrealImageFloat.Num());
   ImageResult->UnrealImage.Reset(ImageResult->UnrealImageFloat.Num());
 
   for (const FFloat16Color& SrcPixel : ImageResult->UnrealImageFloat) {
@@ -92,7 +94,16 @@ void ConvertDepthDerivedFloatToRgb(
 
     const uint8 Grayscale = NormalizedToByte(Normalized);
     ImageResult->UnrealImage.Add(FColor(Grayscale, Grayscale, Grayscale, 255));
+
+    FFloat16Color FloatPixel;
+    FloatPixel.R = FFloat16(Normalized);
+    FloatPixel.G = FFloat16(Normalized);
+    FloatPixel.B = FFloat16(Normalized);
+    FloatPixel.A = FFloat16(1.0f);
+    ConvertedFloat.Add(FloatPixel);
   }
+
+  ImageResult->UnrealImageFloat = MoveTemp(ConvertedFloat);
 }
 }  // namespace
 

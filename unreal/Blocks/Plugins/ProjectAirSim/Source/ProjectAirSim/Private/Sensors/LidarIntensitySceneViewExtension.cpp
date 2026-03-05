@@ -128,6 +128,7 @@ void FLidarIntensitySceneViewExtension::PrePostProcessPass_RenderThread(
   auto cachedParams = CSParamsQ.front();
   CSParamsQ.pop();
 
+#if !UE_IS_5_4
   const FIntRect Viewport = View.UnscaledViewRect;
 
   // Access scene color from the new API
@@ -290,6 +291,11 @@ void FLidarIntensitySceneViewExtension::PrePostProcessPass_RenderThread(
   FComputeShaderUtils::AddPass(
       GraphBuilder, RDG_EVENT_NAME("LidarPointCloud Pass"),
       LidarPointCloudShader, PassParameters, GroupContext);
+#else
+  // UE 5.4 post-process internals differ from the supported 5.2/5.7 paths.
+  // Keep the extension compiled but disabled in this unsupported engine build.
+  (void)cachedParams;
+#endif
 }
 
 void FLidarIntensitySceneViewExtension::UpdateParameters(

@@ -11,6 +11,7 @@
 #include "RenderResource.h"
 #include "MaterialShader.h"
 #include "RenderGraphResources.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 // FScreenPassTextureViewportParameters and FScreenPassTextureInput
 #include "ScreenPass.h"
