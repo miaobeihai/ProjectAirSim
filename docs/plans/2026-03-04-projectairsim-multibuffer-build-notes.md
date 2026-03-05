@@ -1,6 +1,6 @@
 # ProjectAirSim Multi-Buffer Build Notes
 
-Date: 2026-03-04 19:15:11 +08:00
+Date: 2026-03-05
 Branch: `feat/multibuffer-gbuffer-refactor`
 
 ## Attempt 1
@@ -21,3 +21,29 @@ Branch: `feat/multibuffer-gbuffer-refactor`
 - `1fe1b80` feat: add multibuffer source mapping types
 - `3989dc3` chore: ignore local worktrees directory
 - `77cf7b7` docs: add multibuffer gbuffer capture design
+
+## Attempt 2
+
+- Date: 2026-03-05
+- Command: `build.cmd blocks_development` (from VS 2022 Professional x64 DevCmd)
+- Workdir: `E:/ProjectAirSim/.worktrees/multibuffer-gbuffer-refactor`
+- Result: FAIL (link stage)
+- Error summary:
+  - Compile phase reached `UnrealCamera.cpp` and multibuffer sources successfully.
+  - Final link of `Blocks.exe` failed with unresolved CRT/STL symbols (`_Thrd_sleep_for`, `__std_*`, `_Cnd_timedwait_for_unchecked`, etc.).
+- Next action:
+  - Treat as toolchain/runtime mismatch between prebuilt/static libs and the current UE/MSVC toolset.
+  - Continue checklist progression with explicit `BLOCKED` runtime items until linker/toolchain issue is resolved.
+
+## Attempt 3
+
+- Date: 2026-03-05
+- Command: `build.cmd blocks_development` (re-run after multibuffer callback-isolation and depth-derived float-output fixes)
+- Workdir: `E:/ProjectAirSim/.worktrees/multibuffer-gbuffer-refactor`
+- Result: FAIL (same link-stage blocker)
+- Error summary:
+  - No new compile regressions from the latest multibuffer changes.
+  - Failure remains the same unresolved CRT/STL symbol set at final link.
+- Next action:
+  - Keep current code checkpoint as validated-at-compile-level for touched files.
+  - Defer runtime launch validation (Task 5/6) until link environment is repaired.
